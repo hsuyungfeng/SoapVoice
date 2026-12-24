@@ -228,26 +228,13 @@ class App:
             api_key=key,
         )
 
-        def generate_fn(full_wav_path: str, context: dict) -> dict:
-            patient_name = context.get("patient_name", "")
-            doctor_name = context.get("doctor_name", "")
-            screenshot_path = context.get("screenshot_path", "")
-            future = self.async_runner.submit(
-                self.lan_client._do_upload(
-                    audio_path=full_wav_path,
-                    screenshot_path=screenshot_path,
-                    patient_name=patient_name,
-                    doctor_name=doctor_name,
-                )
-            )
-            timeout = max(300.0, float(getattr(self.config, "read_timeout_sec", 30.0)) * 5)
-            return future.result(timeout=timeout)
-
+        # Phase 31：SOAP 生成統一由 ELC 伺服器端 Auto Pipeline（SenseVoice + LLM）負責，
+        # 不再呼叫舊版 8010 generate_fn。
         self.pipeline = CyclePipeline(
             store=self.store,
             base_url=base_url,
             api_key=key,
-            generate_fn=generate_fn,
+            generate_fn=None,
         )
 
         def capture_patient() -> dict:

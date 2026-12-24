@@ -214,7 +214,13 @@ class CyclePipeline:
                 if resp.status_code == 200:
                     cyc = (resp.json() or {}).get("cycle") or {}
                     srv_state = str(cyc.get("state") or "")
-                    if cyc.get("draft_id") or srv_state in ("AWAITING_CONFIRM", "CONFIRMED", "ARCHIVED", "ABANDONED"):
+                    if srv_state in ("ARCHIVED", "ABANDONED"):
+                        self.store.mark_generation_done(cycle_id)
+                        self.store.mark_draft_submitted(cycle_id)
+                        self.store.mark_archived(cycle_id)
+                        logger.info("循環 %s 伺服器已終結 (%s)，本機已歸檔回歸 IDLE", cycle_id, srv_state)
+                        return "SUBMITTED"
+                    if cyc.get("draft_id") or srv_state in ("AWAITING_CONFIRM", "CONFIRMED", "ARCHIVING"):
                         self.store.mark_generation_done(cycle_id)
                         self.store.mark_draft_submitted(cycle_id)
                         logger.info("循環 %s 已由伺服器完成 SOAP 產生 (state=%s)", cycle_id, srv_state)

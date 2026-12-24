@@ -107,25 +107,36 @@ class CycleSession:
             self._stop_event.wait(timeout=2.0)
 
     def advance_unfinished(self) -> None:
-        """對所有未完成循環推進管線或檢查伺服器放棄狀態。"""
+        """對所有未完成循環推進管線，並自動同步伺服器終態（ARCHIVED / ABANDONED）使本機回到 IDLE。"""
         unfinished = self.store.unfinished_cycles()
         for c in unfinished:
+            # 錄音進行中的循環交給 stop() 處理，不介入
+            if c.cycle_id == self._active_cycle_id and self.recorder.is_recording:
+                continue
+
+            # 無論本機在哪個階段，只要伺服器端已終結（ARCHIVED 或 ABANDONED），本機立刻歸檔回歸 IDLE
+            if self.server_check:
+                try:
+                    s_state = self.server_check(c.cycle_id)
+                    if s_state in ("ARCHIVED", "ABANDONED"):
+                        self.store.mark_archived(c.cycle_id)
+                        logger.info(
+                            "Cycle %s is %s on server, local cycle marked archived -> IDLE",
+                            c.cycle_id,
+                            s_state,
+                        )
+                        continue
+                except Exception as exc:
+                    logger.debug("server_check failed for %s: %s", c.cycle_id, exc)
+
             if c.last_error == "recording_interrupted":
-                if self.server_check:
-                    try:
-                        s_state = self.server_check(c.cycle_id)
-                        if s_state == "ABANDONED":
-                            # 伺服器已放棄，本機標記封存使狀態重回 IDLE；檔案完整保留 (D-31-33)
-                            self.store.mark_archived(c.cycle_id)
-                            logger.info("Cycle %s was ABANDONED on server, local cycle marked archived", c.cycle_id)
-                    except Exception as exc:
-                        logger.debug("server_check failed for %s: %s", c.cycle_id, exc)
-            else:
-                if self.pipeline:
-                    try:
-                        self.pipeline.advance(c.cycle_id)
-                    except Exception as exc:
-                        logger.debug("pipeline advance failed for %s: %s", c.cycle_id, exc)
+                continue
+
+            if self.pipeline:
+                try:
+                    self.pipeline.advance(c.cycle_id)
+                except Exception as exc:
+                    logger.debug("pipeline advance failed for %s: %s", c.cycle_id, exc)
 
     def start(self, command_id: str, cycle_id: str) -> Dict[str, Any]:
         """POST /control/v1/start - 開始錄音 (契約 §1)."""
