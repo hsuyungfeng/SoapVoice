@@ -200,8 +200,34 @@ class CyclePipeline:
                 if should_close:
                     client.close()
 
-        # ── 步驟 2: 以完整音檔產生 SOAP ──────────────────────────────
+        # ── 步驟 2: 檢查伺服器端 Auto Pipeline 是否已接管產生 SOAP ────────
         if not m.generation_done:
+            # 優先查詢 ELC 伺服器循環狀態：若伺服器已啟用 Auto Pipeline（SenseVoice + LLM），
+            # 客戶端不需再呼叫舊版 8010 generate_fn。
+            client = self._get_client()
+            should_close = self._http is None
+            try:
+                resp = client.get(
+                    f"{self.base_url}/api/cycles/{cycle_id}",
+                    headers={"X-API-Key": self.api_key},
+                )
+                if resp.status_code == 200:
+                    cyc = (resp.json() or {}).get("cycle") or {}
+                    srv_state = str(cyc.get("state") or "")
+                    if cyc.get("draft_id") or srv_state in ("AWAITING_CONFIRM", "CONFIRMED", "ARCHIVED", "ABANDONED"):
+                        self.store.mark_generation_done(cycle_id)
+                        self.store.mark_draft_submitted(cycle_id)
+                        logger.info("循環 %s 已由伺服器完成 SOAP 產生 (state=%s)", cycle_id, srv_state)
+                        return "SUBMITTED"
+                    if srv_state in ("AWAITING_DRAFT", "RECORDING") and cyc.get("upload_complete"):
+                        # 伺服器正在執行 SenseVoice + LLM，靜候完成
+                        return "GENERATING"
+            except Exception as exc:
+                logger.debug("查詢伺服器循環狀態失敗 (%s): %s", cycle_id, exc)
+            finally:
+                if should_close:
+                    client.close()
+
             c_dir = self.store.open_cycle(cycle_id)
             result_file = c_dir / "lan_result.json"
 
@@ -211,8 +237,7 @@ class CyclePipeline:
                 return "GENERATING"
 
             if not self.generate_fn:
-                self.store.set_error(cycle_id, "未設定 generate_fn")
-                return "ERROR"
+                return "GENERATING"
 
             full_wav = c_dir / "full.wav"
             if not full_wav.is_file():

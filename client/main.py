@@ -471,6 +471,11 @@ class App:
                 self.uploader.start()
                 self.cycle_session.start_background()
                 self.control_server.start()
+                # 受 ElcAgent 快捷列託管時隱藏獨立視窗，避免舊 8010 離線燈干擾或被誤關
+                try:
+                    self.gui.withdraw()
+                except Exception:
+                    pass
             except Exception as exc:
                 logger.exception("Failed to start Phase 31 control server: %s", exc)
                 self.gui._set_status_message(f"⚠ 本機控制服務啟動失敗：{exc}")

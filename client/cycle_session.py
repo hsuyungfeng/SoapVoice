@@ -284,7 +284,14 @@ class CycleSession:
             manifest = self.store.load(cid)
             if manifest:
                 chunks_total = manifest.total_chunks if manifest.total_chunks is not None else len(manifest.chunks)
-                chunks_acked = sum(1 for c in manifest.chunks if c.get("acked"))
+                chunk_entries = (
+                    manifest.chunks.values()
+                    if isinstance(manifest.chunks, dict)
+                    else manifest.chunks
+                )
+                chunks_acked = sum(
+                    1 for c in chunk_entries if isinstance(c, dict) and c.get("acked")
+                )
                 chunks_pending = len(self.store.pending_chunks(cid))
                 draft_submitted = bool(manifest.draft_submitted)
                 last_error = manifest.last_error

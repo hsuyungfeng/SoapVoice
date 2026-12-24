@@ -28,6 +28,13 @@ except ImportError:  # 測試/開發環境可能無 PyAudio
 logger = logging.getLogger(__name__)
 
 
+def _fsync_file(path: Union[Path, str]) -> None:
+    """跨平台安全 fsync：Windows 上需使用可寫模式 (r+b)，rb 會噴 Errno 9 Bad file descriptor。"""
+    with open(path, "r+b") as f:
+        f.flush()
+        os.fsync(f.fileno())
+
+
 def pcm_sha256(paths: list[Union[Path, str]]) -> str:
     """依契約 §2 audio_sha256 計算所有分段 WAV 原始 PCM 資料之 SHA-256。"""
     hasher = hashlib.sha256()
@@ -72,8 +79,7 @@ def concat_segments(cycle_dir: Union[Path, str], out_path: Union[Path, str]) -> 
             with wave.open(str(wav_path), "rb") as in_wf:
                 out_wf.writeframes(in_wf.readframes(in_wf.getnframes()))
 
-    with open(out, "rb") as f:
-        os.fsync(f.fileno())
+    _fsync_file(out)
 
     return out
 
@@ -106,8 +112,7 @@ def recover_partial(cycle_dir: Union[Path, str]) -> list[int]:
             wf.setframerate(16000)
             wf.writeframes(raw_data)
 
-        with open(wav_tmp, "rb") as f:
-            os.fsync(f.fileno())
+        _fsync_file(wav_tmp)
 
         os.replace(wav_tmp, wav_target)
         part_file.unlink(missing_ok=True)
@@ -327,8 +332,7 @@ class AudioRecorder:
             wf.setframerate(self.RATE)
             wf.writeframes(raw_pcm)
 
-        with open(wav_tmp, "rb") as f:
-            os.fsync(f.fileno())
+        _fsync_file(wav_tmp)
 
         os.replace(wav_tmp, wav_final)
         try:
